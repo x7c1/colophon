@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # Tag the judged commit and publish the GitHub Release, then point the
-# release PR's compare link at the tag.
+# release PR's compare link at the tag. A tag with a pre-release part is
+# published as a GitHub pre-release, which never becomes the latest release.
 #
 # Run from the root of the caller's repository, checked out at HEAD_SHA with
 # full history. Re-running is safe: an existing Release is kept and only its
@@ -20,6 +21,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/summary.sh
 source "${SCRIPT_DIR}/lib/summary.sh"
+# shellcheck source=scripts/lib/version.sh
+source "${SCRIPT_DIR}/lib/version.sh"
 # shellcheck source=scripts/lib/github.sh
 source "${SCRIPT_DIR}/lib/github.sh"
 
@@ -27,7 +30,7 @@ main() {
   local sha="${HEAD_SHA:?HEAD_SHA is required}"
   local tag="${TAG:?TAG is required}"
   local pr_number="${PR_NUMBER:?PR_NUMBER is required}"
-  local notes
+  local notes flags=()
 
   notes="${RUNNER_TEMP:-/tmp}/colophon-release-notes.md"
   write_notes "$pr_number" "$tag" "$sha" >"$notes"
@@ -38,8 +41,11 @@ main() {
       gh release upload "$tag" "$@" --clobber
     fi
   else
+    if is_prerelease "$tag"; then
+      flags+=(--prerelease)
+    fi
     gh release create "$tag" --target "$sha" --title "Release ${tag}" \
-      --notes-file "$notes" "$@"
+      --notes-file "$notes" "${flags[@]}" "$@"
   fi
 
   rewrite_pr_links "$pr_number" "$tag"
@@ -49,19 +55,24 @@ main() {
 # and the comparison with the previous release.
 write_notes() {
   local pr_number="$1" tag="$2" sha="$3"
-  local repo_url body last_tag
+  local repo_url body previous
 
   repo_url=$(gh repo view --json url --jq '.url')
   body=$(gh pr view "$pr_number" --json body --jq '.body')
   # The previous release, never the one being cut: on a re-run the new tag
-  # may already point at this commit.
-  last_tag=$(last_version_tag "$sha" "$tag")
+  # may already point at this commit. For a stable release, the previous
+  # stable one, as in the release PR.
+  if is_prerelease "$tag"; then
+    previous=$(last_version_tag "$sha" "$tag")
+  else
+    previous=$(last_stable_tag "$sha" "$tag")
+  fi
 
   printf '%s\n\n---\n\n' "$(summary_region "$body")"
   printf -- '- Full changelog: %s/pull/%s\n' "$repo_url" "$pr_number"
-  if [ -n "$last_tag" ]; then
+  if [ -n "$previous" ]; then
     printf -- '- Compare: [%s...%s](%s/compare/%s...%s)\n' \
-      "$last_tag" "$tag" "$repo_url" "$last_tag" "$tag"
+      "$previous" "$tag" "$repo_url" "$previous" "$tag"
   fi
 }
 

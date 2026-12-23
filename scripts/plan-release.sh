@@ -17,6 +17,7 @@ set -euo pipefail
 # Environment variables:
 #   GH_TOKEN, GITHUB_REPOSITORY - see lib/github.sh.
 #   COLOPHON_SCHEME             - semver | integer (required).
+#   COLOPHON_PRERELEASE_ID      - the identifier of pre-releases, if any.
 #   HEAD_SHA                    - the commit CI judged (required).
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,7 +41,7 @@ main() {
   fi
 
   title=$(gh pr view "$pr_number" --json title --jq '.title')
-  version=$(version_from_title "$scheme" "$title")
+  version=$(version_from_title "$scheme" "$title" "${COLOPHON_PRERELEASE_ID:-}")
 
   # Fetched in a statement of its own so a failed call aborts rather than
   # reading as an unwritten summary.

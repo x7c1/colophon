@@ -14,6 +14,10 @@ on:
         description: "semver (vX.Y.Z) or integer (vN)"
         type: string
         required: true
+      prerelease-id:
+        description: "The identifier of pre-releases (vX.Y.Z-<id>.N), e.g. next. Empty allows none. Needs the semver scheme"
+        type: string
+        default: ""
 
 jobs:
   release-pr:
@@ -50,8 +54,10 @@ jobs:
         working-directory: repo
         env:
           SCHEME: ${{ inputs.version-scheme }}
+          PRERELEASE_ID: ${{ inputs.prerelease-id }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           source ../colophon/scripts/lib/github.sh
-          ../colophon/scripts/validate-release-pr.sh "$SCHEME" "$PR_TITLE" "$PR_BODY" "$(last_version_tag HEAD)"
+          ../colophon/scripts/validate-release-pr.sh "$SCHEME" "$PR_TITLE" "$PR_BODY" \
+            "$(last_version_tag HEAD)" "$PRERELEASE_ID" "$(last_stable_tag HEAD)"

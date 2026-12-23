@@ -4,10 +4,10 @@ set -euo pipefail
 # Hold a release PR to its title and summary rules.
 #
 # Usage:
-#   validate-release-pr.sh <scheme> <title> <body> <last_tag>
+#   validate-release-pr.sh <scheme> <title> <body> <last_tag> [<prerelease_id> <last_stable>]
 #
 # The title must carry a version one allowed step from last_tag (see
-# lib/version.sh), and the body must carry a hand-written summary above the
+# lib/version.sh; the optional arguments allow pre-releases), and the body must carry a hand-written summary above the
 # changelog marker (see lib/summary.sh): the summary is what the release
 # publishes.
 #
@@ -23,16 +23,17 @@ source "${SCRIPT_DIR}/lib/version.sh"
 source "${SCRIPT_DIR}/lib/summary.sh"
 
 main() {
-  if [ "$#" -ne 4 ]; then
-    echo "Usage: validate-release-pr.sh <scheme> <title> <body> <last_tag>" >&2
+  if [ "$#" -ne 4 ] && [ "$#" -ne 6 ]; then
+    echo "Usage: validate-release-pr.sh <scheme> <title> <body> <last_tag> [<prerelease_id> <last_stable>]" >&2
     return 2
   fi
 
   local scheme="$1" title="$2" body="$3" last_tag="$4"
+  local prerelease_id="${5:-}" last_stable="${6:-}"
   local version status=0
 
-  if version=$(version_from_title "$scheme" "$title"); then
-    if check_transition "$scheme" "$last_tag" "$version"; then
+  if version=$(version_from_title "$scheme" "$title" "$prerelease_id"); then
+    if check_transition "$scheme" "$last_tag" "$version" "$prerelease_id" "$last_stable"; then
       echo "OK: ${last_tag:-no tag} -> v${version}"
     else
       status=1

@@ -12,6 +12,10 @@ on:
         description: "semver (vX.Y.Z) or integer (vN)"
         type: string
         required: true
+      prerelease-id:
+        description: "The identifier of pre-releases (vX.Y.Z-<id>.N), e.g. next. Empty allows none. Needs the semver scheme"
+        type: string
+        default: ""
     outputs:
       released:
         description: "'true' when the commit is a release"
@@ -66,6 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           COLOPHON_SCHEME: ${{ inputs.version-scheme }}
+          COLOPHON_PRERELEASE_ID: ${{ inputs.prerelease-id }}
           # The commit CI ran on, not the newest commit on the branch.
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: colophon/scripts/plan-release.sh
