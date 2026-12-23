@@ -18,6 +18,9 @@ assert_status "skipped version" 1 "$VALIDATE" semver "Release v9.0.0" "$WRITTEN"
 assert_status "malformed title" 1 "$VALIDATE" semver "Release 8.0.0" "$WRITTEN" v7
 assert_status "unwritten summary" 1 "$VALIDATE" semver "Release v8.0.0" "$UNWRITTEN" v7
 assert_status "missing marker" 1 "$VALIDATE" semver "Release v8.0.0" "no marker" v7
+assert_status "pre-release" 0 "$VALIDATE" semver "Release v0.1.1-next.1" "$WRITTEN" v0.1.1-next.0 next v0.1.0
+assert_status "skipped pre-release" 1 "$VALIDATE" semver "Release v0.1.1-next.2" "$WRITTEN" v0.1.1-next.0 next v0.1.0
+assert_status "pre-release not enabled" 1 "$VALIDATE" semver "Release v0.1.1-next.0" "$WRITTEN" v0.1.0 "" v0.1.0
 assert_status "usage" 2 "$VALIDATE" semver "Release v8.0.0"
 
 output=$("$VALIDATE" semver "Release v9.0.0" "$UNWRITTEN" v7 2>&1)

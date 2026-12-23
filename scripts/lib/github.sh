@@ -26,10 +26,21 @@ ensure_release_label() {
 }
 
 # The latest version tag reachable from a commit (HEAD by default), ignoring
-# the excluded tag. Tags that are not vN or vX.Y.Z are skipped.
+# the excluded tag. Tags that do not start like vN are skipped.
 last_version_tag() {
   local commit="${1:-HEAD}" exclude="${2:-}"
   local args=(describe --tags --abbrev=0 --match 'v[0-9]*')
+  if [ -n "$exclude" ]; then
+    args+=(--exclude "$exclude")
+  fi
+  git "${args[@]}" "$commit" 2>/dev/null || true
+}
+
+# The latest version tag that is not a pre-release (vX.Y.Z-id.N), reachable
+# from a commit, ignoring the excluded tag.
+last_stable_tag() {
+  local commit="${1:-HEAD}" exclude="${2:-}"
+  local args=(describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*')
   if [ -n "$exclude" ]; then
     args+=(--exclude "$exclude")
   fi

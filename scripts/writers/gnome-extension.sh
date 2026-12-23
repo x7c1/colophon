@@ -12,7 +12,8 @@ set -euo pipefail
 #   integer — `version` becomes the release version itself.
 #   semver  — `version-name` (shown to users by the Extensions app and
 #             extensions.gnome.org) becomes X.Y.Z, and `version` becomes the
-#             file's current value + 1.
+#             file's current value + 1. A pre-release is refused, since
+#             extensions.gnome.org allows no hyphen in version-name.
 #
 # The release PR rebuilds its branch from main on every run, so "current
 # value + 1" is always one more than the latest released integer.
@@ -42,6 +43,10 @@ main() {
       updated=$(jq --argjson v "$version" '.version = $v' "$file")
       ;;
     semver)
+      if [[ "$version" == *-* ]]; then
+        printf "::error::version-name in %s cannot hold '%s': extensions.gnome.org allows only letters, digits, spaces and periods.\n" "$file" "$version" >&2
+        return 1
+      fi
       updated=$(jq --arg name "$version" --argjson v "$((current + 1))" \
         '.version = $v | .["version-name"] = $name' "$file")
       ;;
