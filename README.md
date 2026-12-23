@@ -12,6 +12,7 @@ Reusable GitHub Actions workflows that open release PRs, check their version, an
 - **npm packages** — publishes packages to GitHub Packages before the release is tagged
 - **Pluggable version files** — writes the version into a GNOME Shell extension's `metadata.json`, or into any file through a command of your own
 - **Semver or integer versions** — `v1.2.3` or `v8`, chosen per repository
+- **Pre-releases** — optionally releases `v1.2.3-next.0` and so on before `v1.2.3`
 - **GitHub App tokens** — opens the release PR as your GitHub App so workflows run on every refresh, with a short-lived token scoped to the repository
 
 ## Status

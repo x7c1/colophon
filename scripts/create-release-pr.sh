@@ -9,9 +9,9 @@ set -euo pipefail
 # The PR title carries the next version ("Release v0.2.0"). The first run
 # after a release opens a PR at the default next version; later runs reuse
 # the open PR's title and head branch, so a person can promote the title
-# (patch -> minor/major) and the next run keeps it. Every run rebuilds the
-# head branch from main and writes the version on top, so the PR always
-# reflects main.
+# (patch -> minor/major, or a pre-release -> stable) and the next run keeps
+# it. Every run rebuilds the head branch from main and writes the version on
+# top, so the PR always reflects main.
 #
 # The release PR stays a draft until a person decides to release by marking
 # it ready for review. Every run leaves it a draft: a new PR opens as one, and
@@ -21,6 +21,8 @@ set -euo pipefail
 # Environment variables:
 #   GH_TOKEN        - GitHub token (required).
 #   COLOPHON_SCHEME - semver | integer (required).
+#   COLOPHON_PRERELEASE_ID - the identifier of pre-releases, e.g. next.
+#                     Empty when the repository has none.
 #   COLOPHON_WRITER and friends - see lib/writer.sh.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,7 +39,8 @@ source "${SCRIPT_DIR}/lib/writer.sh"
 
 main() {
   local scheme="${COLOPHON_SCHEME:?COLOPHON_SCHEME is required}"
-  local pr_number last_tag version branch repo_url changelog summary title
+  local prerelease_id="${COLOPHON_PRERELEASE_ID:-}"
+  local pr_number last_tag last_stable previous version branch repo_url changelog summary title
 
   # Everything this script describes is main. On a title edit the checkout
   # is the PR's merge ref instead, so start from origin/main before reading
@@ -47,16 +50,17 @@ main() {
 
   pr_number=$(find_open_release_pr)
   last_tag=$(last_version_tag)
+  last_stable=$(last_stable_tag)
   repo_url=$(gh repo view --json url --jq '.url')
 
   if [ -n "$pr_number" ]; then
     title=$(gh pr view "$pr_number" --json title --jq '.title')
-    version=$(version_from_title "$scheme" "$title")
+    version=$(version_from_title "$scheme" "$title" "$prerelease_id")
     branch=$(gh pr view "$pr_number" --json headRefName --jq '.headRefName')
     summary=$(preserved_summary "$pr_number")
     echo "Updating release PR #${pr_number} on ${branch} for v${version}"
   else
-    version=$(default_next_version "$scheme" "$last_tag")
+    version=$(default_next_version "$scheme" "$last_tag" "$prerelease_id")
     branch="release/since-$(date -u +'%Y-%m-%d-%H%M')"
     summary=$(summary_placeholder)
     echo "Opening ${branch} for v${version}"
@@ -64,9 +68,15 @@ main() {
 
   # The same check the validate workflow runs, so this script never
   # publishes a title that check rejects.
-  check_transition "$scheme" "$last_tag" "$version"
+  check_transition "$scheme" "$last_tag" "$version" "$prerelease_id" "$last_stable"
 
-  changelog=$(generate_changelog "$last_tag" "$repo_url")
+  # A stable release describes everything since the last stable one, the
+  # changes of its own pre-releases included.
+  previous="$last_tag"
+  if ! is_prerelease "$version"; then
+    previous="$last_stable"
+  fi
+  changelog=$(generate_changelog "$previous" "$repo_url")
 
   git config user.name "github-actions[bot]"
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -76,7 +86,7 @@ main() {
   git commit --allow-empty -m "$(release_title "$version")"
 
   local body
-  body=$(render_pr_body "$branch" "$version" "$last_tag" "$changelog" "$repo_url" "$summary")
+  body=$(render_pr_body "$branch" "$version" "$previous" "$changelog" "$repo_url" "$summary")
 
   if [ -n "$pr_number" ]; then
     # Before the push, so the push's `synchronize` event already sees a draft.
@@ -140,13 +150,13 @@ preserved_summary() {
 # The summary, the marker, the changelog, and a compare link against the
 # release branch (rewritten to the tag once the release is published).
 render_pr_body() {
-  local branch="$1" version="$2" last_tag="$3" changelog="$4" repo_url="$5" summary="$6"
+  local branch="$1" version="$2" previous="$3" changelog="$4" repo_url="$5" summary="$6"
   local compare=""
 
-  if [ -n "$last_tag" ]; then
+  if [ -n "$previous" ]; then
     compare="## Changelog
 
-- [${last_tag}...v${version}](${repo_url}/compare/${last_tag}...${branch})"
+- [${previous}...v${version}](${repo_url}/compare/${previous}...${branch})"
   fi
 
   cat <<EOF

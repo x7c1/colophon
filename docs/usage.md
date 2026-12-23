@@ -47,6 +47,30 @@ Without a tag, `semver` starts at `0.1.0` and `integer` at `1`. Under `semver`,
 an earlier integer tag `vN` reads as `N.0.0`, so a repository that released
 `v1`…`v7` can move to semver with `v8.0.0` (or `v7.0.1`).
 
+### Pre-releases
+
+A repository that tries a version out before settling it passes
+`prerelease-id`, for example `next`, to `release-pr.yml`,
+`validate-release-pr.yml` and `release-plan.yml`. It needs the `semver` scheme.
+Titles and tags may then also be `Release v1.2.3-next.0` and `v1.2.3-next.0`, a
+trial of the coming `1.2.3`.
+
+| Last release | Default next version | Also allowed, by editing the title |
+|---|---|---|
+| `v0.1.0` | `0.1.1` | `0.2.0`, `1.0.0`, and `0.1.1-next.0`, `0.2.0-next.0`, `1.0.0-next.0` |
+| `v0.1.1-next.0` (after `v0.1.0`) | `0.1.1-next.1` | `0.1.1`, `0.2.0`, `1.0.0`, and `0.2.0-next.0`, `1.0.0-next.0` |
+
+- A pre-release is published as a GitHub pre-release, so it does not become
+  the latest release
+- The changelog of a pre-release starts at the last tag; that of a stable
+  release starts at the last stable tag, so it includes the changes of its
+  pre-releases
+- The `gnome-extension` writer refuses a pre-release, because
+  extensions.gnome.org allows no hyphen in `version-name`
+- A repository that already released pre-releases without colophon tags the
+  last one (`v0.1.0-next.1`) before the first run, so that the next version
+  continues from it
+
 ## Version writers
 
 The release PR's commit writes the version into your files with

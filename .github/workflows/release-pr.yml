@@ -12,6 +12,10 @@ on:
         description: "semver (vX.Y.Z) or integer (vN)"
         type: string
         required: true
+      prerelease-id:
+        description: "The identifier of pre-releases (vX.Y.Z-<id>.N), e.g. next. Empty allows none. Needs the semver scheme"
+        type: string
+        default: ""
       version-writer:
         description: "none, gnome-extension, or command"
         type: string
@@ -98,6 +102,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.token || github.token }}
           COLOPHON_SCHEME: ${{ inputs.version-scheme }}
+          COLOPHON_PRERELEASE_ID: ${{ inputs.prerelease-id }}
           COLOPHON_WRITER: ${{ inputs.version-writer }}
           COLOPHON_VERSION_FILE: ${{ inputs.version-file }}
           COLOPHON_VERSION_COMMAND: ${{ inputs.version-command }}

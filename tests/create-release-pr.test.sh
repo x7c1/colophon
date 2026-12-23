@@ -96,6 +96,10 @@ run() {
     bash "$SCRIPT" >"${WORK}/out" 2>&1
 }
 
+run_without_writer() {
+  COLOPHON_SCHEME=semver bash "$SCRIPT" >"${WORK}/out" 2>&1
+}
+
 remote_metadata() {
   git --git-dir="${WORK}/remote.git" show "$1:metadata.json"
 }
@@ -168,5 +172,38 @@ echo "Release v9.0.0" >"${FAKE}/title"
 run
 assert_eq "rejects a skipped version" "1" "$?"
 assert_contains "says why" "$(cat "${WORK}/out")" "Disallowed version transition"
+
+# --- pre-releases: count up, then settle -------------------------------------
+
+export COLOPHON_PRERELEASE_ID=next
+git checkout -q main
+git tag v8.0.0
+git commit -q --allow-empty -m "feat: fourth"
+git tag v8.0.1-next.0
+git commit -q --allow-empty -m "fix: fifth"
+git push -q origin main --tags
+: >"${FAKE}/open-pr"
+: >"${FAKE}/calls"
+run
+assert_eq "the gnome-extension writer refuses a pre-release" "1" "$?"
+assert_contains "says why the writer refuses" "$(cat "${WORK}/out")" "version-name"
+run_without_writer
+assert_eq "opens a pre-release PR" "0" "$?"
+assert_contains "title is the next pre-release" "$(cat "${FAKE}/calls")" "title=Release v8.0.1-next.1"
+body=$(cat "${FAKE}/last-body")
+assert_contains "changelog has the change since the pre-release" "$body" "- fix: fifth"
+assert_not_contains "changelog starts at the last pre-release" "$body" "- feat: fourth"
+assert_contains "compares with the last pre-release" "$body" "compare/v8.0.1-next.0..."
+
+echo 43 >"${FAKE}/open-pr"
+echo "Release v8.0.1" >"${FAKE}/title"
+sed -n 's/^head=//p' "${FAKE}/calls" >"${FAKE}/head"
+printf '%s\n' "$body" >"${FAKE}/body"
+run_without_writer
+assert_eq "settles the pre-release" "0" "$?"
+body=$(cat "${FAKE}/last-body")
+assert_contains "stable changelog includes the pre-release's changes" "$body" "- feat: fourth"
+assert_not_contains "stable changelog starts at the last stable tag" "$body" "- feat: third"
+assert_contains "compares with the last stable tag" "$body" "compare/v8.0.0..."
 
 finish
