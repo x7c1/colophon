@@ -1,6 +1,6 @@
 # Usage
 
-Colophon is four reusable workflows. A repository calls them from three small
+Colophon is a set of reusable workflows. A repository calls them from three small
 workflows of its own and pins them by commit SHA.
 
 | Workflow | Called on | Does |
@@ -8,6 +8,7 @@ workflows of its own and pins them by commit SHA.
 | `release-pr.yml` | `push`, `pull_request` (`edited`), `workflow_dispatch` | Opens or refreshes the release PR |
 | `validate-release-pr.yml` | `pull_request` | Checks the release PR's title and summary once it is ready for review |
 | `release-plan.yml` | `workflow_run` of CI | Decides whether the commit CI judged is a release |
+| `publish-npm.yml` | between `release-plan.yml` and `release-publish.yml`, optional | Publishes npm packages to GitHub Packages |
 | `release-publish.yml` | after `release-plan.yml` | Tags the commit and publishes the GitHub Release |
 
 ## How a release goes
@@ -198,6 +199,70 @@ jobs:
       - uses: actions/checkout@<sha>
       - run: make test   # your checks
 ```
+
+## Publishing npm packages
+
+`publish-npm.yml` publishes packages to GitHub Packages during the release. A
+job of yours builds and packs them, and the workflow publishes the tarballs.
+The token that may write packages is therefore never in a job that runs your
+build. Packages for other registries are not supported.
+
+```yaml
+# .github/workflows/release.yml, with the `plan` job from above
+  pack:
+    needs: plan
+    if: needs.plan.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@<sha>
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@<sha>
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: mkdir packed && npm pack --workspaces --pack-destination packed
+      - uses: actions/upload-artifact@<sha>
+        with:
+          name: npm-packages
+          path: packed/*.tgz
+
+  npm:
+    needs: [plan, pack]
+    permissions:
+      contents: read
+      packages: write
+    uses: x7c1/colophon/.github/workflows/publish-npm.yml@<sha>
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      artifact-name: npm-packages
+
+  publish:
+    needs: [plan, npm]
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: x7c1/colophon/.github/workflows/release-publish.yml@<sha>
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+      sha: ${{ needs.plan.outputs.sha }}
+      pr-number: ${{ needs.plan.outputs.pr-number }}
+```
+
+- Every package must carry the version being released. Write it with the
+  `command` writer, for example
+  `npm version "$COLOPHON_VERSION" --no-git-tag-version --workspaces`
+- A version with a pre-release part, such as `1.2.3-next.0`, gets the dist-tag
+  `next`, and any other version `latest`
+- The tag and the GitHub Release come after the packages. If publishing fails,
+  neither exists yet: re-run the failed jobs. Packages already in the registry
+  are skipped
+- Set `repository` in each `package.json` to the calling repository, so that
+  the package is linked to it and `GITHUB_TOKEN` may publish new versions
 
 ## Repository settings
 

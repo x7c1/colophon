@@ -1,6 +1,6 @@
 # Colophon
 
-Reusable GitHub Actions workflows that open release PRs, check their version, and publish tagged releases.
+Reusable GitHub Actions workflows that open release PRs, check their version, and publish tagged releases and npm packages.
 
 ## Features
 
@@ -9,6 +9,7 @@ Reusable GitHub Actions workflows that open release PRs, check their version, an
 - **Version in the title** — bumps the patch by default; edit the PR title to release a minor or major instead
 - **Title check** — a required check rejects titles that skip a version or break the format, once the release PR is ready for review
 - **Tagged releases** — tags the commit that passed CI and publishes the release notes written in the PR
+- **npm packages** — publishes packages to GitHub Packages before the release is tagged
 - **Pluggable version files** — writes the version into a GNOME Shell extension's `metadata.json`, or into any file through a command of your own
 - **Semver or integer versions** — `v1.2.3` or `v8`, chosen per repository
 - **Pre-releases** — optionally releases `v1.2.3-next.0` and so on before `v1.2.3`
