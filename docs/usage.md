@@ -7,8 +7,9 @@ workflows of its own and pins them by commit SHA.
 |---|---|---|
 | `release-pr.yml` | `push`, `pull_request` (`edited`), `workflow_dispatch` | Opens or refreshes the release PR |
 | `validate-release-pr.yml` | `pull_request` | Checks the release PR's title and summary once it is ready for review |
-| `release-plan.yml` | `workflow_run` of CI | Decides whether the commit CI judged is a release |
+| `release-plan.yml` | `workflow_run` of CI, or inside the CI run of a push | Decides whether the commit CI judged is a release |
 | `publish-npm.yml` | between `release-plan.yml` and `release-publish.yml`, optional | Publishes npm packages to GitHub Packages |
+| `publish-crates.yml` | between `release-plan.yml` and `release-publish.yml`, optional | Publishes crates to crates.io |
 | `release-publish.yml` | after `release-plan.yml` | Tags the commit and publishes the GitHub Release |
 
 ## How a release goes
@@ -263,6 +264,151 @@ build. Packages for other registries are not supported.
   are skipped
 - Set `repository` in each `package.json` to the calling repository, so that
   the package is linked to it and `GITHUB_TOKEN` may publish new versions
+
+## Publishing crates
+
+`publish-crates.yml` publishes the crates of a Cargo workspace to crates.io
+during the release. It uses
+[Trusted Publishing](https://crates.io/docs/trusted-publishing): crates.io
+gives the run a token that lives for 30 minutes, so there is no secret to
+store. The workflow builds nothing and does not read the repository's cargo
+configuration, so none of your code runs in the job that holds the token.
+
+crates.io refuses a Trusted Publishing token to a run started by
+`workflow_run`. The release therefore runs inside the CI run of a push to the
+default branch, after CI's own jobs: `ci.yml` calls the repository's
+`release.yml`.
+
+```yaml
+# .github/workflows/ci.yml
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+# Only runs of the same pull request replace each other.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  test:
+    # A draft release PR is not judged until someone marks it ready for review.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.draft && startsWith(github.head_ref, 'release/')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<sha>
+      - run: cargo test --workspace   # your checks
+
+  all-green:
+    if: always()
+    needs: [test]   # every job of CI
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
+  release:
+    needs: all-green
+    if: >-
+      !cancelled() && needs.all-green.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Everything the jobs of release.yml need.
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    uses: ./.github/workflows/release.yml
+```
+
+```yaml
+# .github/workflows/release.yml
+name: Release
+on:
+  workflow_call:
+jobs:
+  plan:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: x7c1/colophon/.github/workflows/release-plan.yml@<sha>
+    with:
+      version-scheme: semver
+
+  # Builds the packaged crates, in a job without the token.
+  verify:
+    needs: plan
+    if: needs.plan.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@<sha>
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - run: cargo publish --dry-run --workspace
+
+  crates:
+    needs: [plan, verify]
+    permissions:
+      contents: read
+      id-token: write
+    uses: x7c1/colophon/.github/workflows/publish-crates.yml@<sha>
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      sha: ${{ needs.plan.outputs.sha }}
+      environment: crates-io
+
+  publish:
+    needs: [plan, crates]
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: x7c1/colophon/.github/workflows/release-publish.yml@<sha>
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+      sha: ${{ needs.plan.outputs.sha }}
+      pr-number: ${{ needs.plan.outputs.pr-number }}
+```
+
+- In a push run, `release-plan.yml` cannot see whether CI passed. The `release`
+  job guarantees it by needing `all-green`, so `all-green` must need every job
+  of CI
+- Keep `!cancelled()` in the condition of the `release` job. Without a status
+  function, GitHub skips the job whenever any job upstream of `all-green` was
+  skipped, such as a check of the pull request title in a push run
+- A failed publish turns the CI run red, though `all-green` stays green
+- `ci.yml` must not cancel runs in progress on the default branch, because
+  that would stop a publish halfway. Do not let those runs share a concurrency
+  group either: GitHub drops a waiting run, which may be the release, when a
+  newer one arrives
+- Every crate that may go to crates.io must carry the version being released.
+  Write it with the `command` writer, along with the versions the crates
+  require of each other. Members with `publish = false`, or with only other
+  registries in `publish`, are left out
+- The dry run in `verify` needs cargo 1.90 or later. Apart from members with
+  `publish = false`, cargo expects every member to have the same `publish`
+  field. If yours differ, add `--registry crates-io`, and `--exclude <crate>`
+  for each member that goes only to other registries
+- The tag and the GitHub Release come after the crates. If publishing fails,
+  neither exists yet: re-run the failed jobs. Crates already on crates.io are
+  skipped
+
+Before the first release:
+
+1. Publish the first version of each crate by hand. Trusted Publishing cannot
+   create a crate, and the workflow publishes nothing while one is missing.
+2. Create the environment (`crates-io` in the example) under Settings ›
+   Environments, and limit its deployment branches to the default branch.
+   crates.io does not check the branch, so this is what stops another branch
+   from publishing. Do not leave it to the first release: GitHub creates a
+   missing environment without any protection.
+3. On crates.io, add a Trusted Publisher to every crate, with the repository,
+   the environment, and the workflow file that starts the run: `ci.yml`, not
+   `release.yml` and not colophon's `publish-crates.yml`.
 
 ## Repository settings
 

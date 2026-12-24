@@ -4,6 +4,10 @@ name: Release Plan
 # of a release PR. Call it from a workflow triggered by `workflow_run` of the
 # CI workflow; build any release assets in a job that needs this one, then
 # call release-publish.yml. See docs/usage.md.
+#
+# It also plans inside the CI run of a push to the default branch, for a
+# release that publishes crates. It cannot see there whether CI passed: the
+# caller guarantees it, by making the release job need its CI jobs.
 
 on:
   workflow_call:
@@ -36,24 +40,30 @@ on:
 jobs:
   plan:
     # Only a green CI run started by a push to this repository's default
-    # branch. The `branches` filter of workflow_run matches by name, so a
-    # pull request from a fork's own main would pass it too.
+    # branch, or such a push itself. The `branches` filter of workflow_run
+    # matches by name, so a pull request from a fork's own main would pass it
+    # too.
     if: >-
-      github.event_name == 'workflow_run' &&
+      (github.event_name == 'workflow_run' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == github.event.repository.default_branch &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'push' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
+    env:
+      # The commit CI ran on, not the newest commit on the branch.
+      HEAD_SHA: ${{ github.event_name == 'push' && github.sha || github.event.workflow_run.head_sha }}
     outputs:
       released: ${{ steps.plan.outputs.released }}
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
-      sha: ${{ github.event.workflow_run.head_sha }}
+      sha: ${{ env.HEAD_SHA }}
       pr-number: ${{ steps.plan.outputs.pr-number }}
     steps:
       - name: Check out colophon
@@ -71,6 +81,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           COLOPHON_SCHEME: ${{ inputs.version-scheme }}
           COLOPHON_PRERELEASE_ID: ${{ inputs.prerelease-id }}
-          # The commit CI ran on, not the newest commit on the branch.
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: colophon/scripts/plan-release.sh
