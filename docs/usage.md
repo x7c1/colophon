@@ -181,7 +181,7 @@ marking the PR ready runs everything on it, and give each job a condition that
 skips a draft PR whose branch starts with `release/`. The branch name is in the
 event from the start, unlike the `release` label, which is added after the PR
 opens. Other draft PRs still run CI. An aggregate job that accepts `skipped`
-(such as an `all-green` job required by a ruleset) keeps passing on the draft.
+(such as a `ci-green` job required by a ruleset) keeps passing on the draft.
 
 ```yaml
 # .github/workflows/ci.yml
@@ -302,7 +302,7 @@ jobs:
       - uses: actions/checkout@<sha>
       - run: cargo test --workspace   # your checks
 
-  all-green:
+  ci-green:
     if: always()
     needs: [test]   # every job of CI
     runs-on: ubuntu-latest
@@ -311,9 +311,9 @@ jobs:
         run: exit 1
 
   release:
-    needs: all-green
+    needs: ci-green
     if: >-
-      !cancelled() && needs.all-green.result == 'success' &&
+      !cancelled() && needs.ci-green.result == 'success' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main'
     # Everything the jobs of release.yml need.
     permissions:
@@ -375,12 +375,12 @@ jobs:
 ```
 
 - In a push run, `release-plan.yml` cannot see whether CI passed. The `release`
-  job guarantees it by needing `all-green`, so `all-green` must need every job
+  job guarantees it by needing `ci-green`, so `ci-green` must need every job
   of CI
 - Keep `!cancelled()` in the condition of the `release` job. Without a status
-  function, GitHub skips the job whenever any job upstream of `all-green` was
+  function, GitHub skips the job whenever any job upstream of `ci-green` was
   skipped, such as a check of the pull request title in a push run
-- A failed publish turns the CI run red, though `all-green` stays green
+- A failed publish turns the CI run red, though `ci-green` stays green
 - `ci.yml` must not cancel runs in progress on the default branch, because
   that would stop a publish halfway. Do not let those runs share a concurrency
   group either: GitHub drops a waiting run, which may be the release, when a

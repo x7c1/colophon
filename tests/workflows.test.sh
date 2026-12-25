@@ -29,8 +29,8 @@ assert_not_contains "ci runs on pushes to main only, not to a release branch" \
   "$(cat "${WORKFLOWS}/ci.yml")" '"**"'
 assert_contains "ci test skips a draft release PR" "$(job ci.yml test)" "$SKIP_DRAFT_RELEASE"
 assert_contains "ci lint skips a draft release PR" "$(job ci.yml lint)" "$SKIP_DRAFT_RELEASE"
-assert_not_contains "ci all-green still runs on a draft release PR" \
-  "$(job ci.yml all-green)" "pull_request.draft"
+assert_not_contains "ci.yml ci-green still runs on a draft release PR" \
+  "$(job ci.yml ci-green)" "pull_request.draft"
 assert_contains "validate passes the draft flag to the gate" \
   "$(job validate-release-pr.yml release-pr)" "PR_DRAFT: \${{ github.event.pull_request.draft }}"
 assert_contains "validate gates on the title and the draft flag" \
