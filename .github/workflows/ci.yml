@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Run the tests
@@ -34,9 +34,20 @@ jobs:
       ACTIONLINT_VERSION: 1.7.12
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      # Checks against GitHub that each commit in actions.lock is the one its
+      # tag points to. Pull requests that only bump actions can merge without
+      # human review, so this has to run in the required check.
+      - name: Verify the actions lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Use the same version to regenerate the lockfile. Pick an immutable
+          # release, so that the tag cannot be moved later.
+          gh extension install github/gh-actions-lock --pin v0.5.1
+          gh actions-lock --verify --fail-on-warning
       - name: Run shellcheck
         run: shellcheck -x scripts/*.sh scripts/lib/*.sh scripts/writers/*.sh tests/*.sh
       # Pinned and checksummed rather than taken from a third-party action.
